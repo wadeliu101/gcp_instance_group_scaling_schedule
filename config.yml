@@ -1,0 +1,7 @@
+port: 3333
+rest_time_size: 2
+grab_gold_coin_size: 11
+db:
+  host: 35.201.246.21
+  user: ttpmanagement
+  password: 13bccd6688b41ed7
