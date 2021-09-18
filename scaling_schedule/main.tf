@@ -13,7 +13,7 @@ resource "google_compute_region_autoscaler" "autoscaler" {
       }
     }
 
-    min_replicas = 4
+    min_replicas = 2
     max_replicas = 20
 
     dynamic "scaling_schedules" {

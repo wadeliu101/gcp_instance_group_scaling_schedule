@@ -28,7 +28,7 @@ var cfg *Config
 
 type Config struct {
 	Port             int   `yaml:"port"`
-	RestTimeSize     int64 `yaml:"rest_time_size"`
+	WorkHoursSize    int64 `yaml:"work_hours_size"`
 	GrabGoldCoinSize int64 `yaml:"grab_gold_coin_size"`
 	DB               struct {
 		Host     string `yaml:"host"`
@@ -103,20 +103,20 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 	}
 	defer client.Close()
 
-	articles, err := client.ModActivityBasic.Query().Where(modactivitybasic.ITypeEQ(modactivitybasic.IType6)).QueryOwner().Where(modactivityarticle.IOnLineTimeGTE(uint64(time.Now().Unix()))).All(context.Background())
+	taiwan_timezone, _ := time.LoadLocation("Asia/Taipei")
+	articles, err := client.ModActivityBasic.Query().Where(modactivitybasic.ITypeEQ(modactivitybasic.IType6)).QueryOwner().Where(modactivityarticle.IOnLineTimeGTE(uint64(time.Now().In(taiwan_timezone).Unix()))).All(context.Background())
 
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
 
-	taiwan_timezone, _ := time.LoadLocation("Asia/Taipei")
 	scaling_schedules := []cty.Value{
 		cty.ObjectVal(map[string]cty.Value{
 			"disabled":              cty.BoolVal(false),
-			"duration_sec":          cty.NumberIntVal(34200),
-			"min_required_replicas": cty.NumberIntVal(cfg.RestTimeSize),
+			"duration_sec":          cty.NumberIntVal(52200),
+			"min_required_replicas": cty.NumberIntVal(cfg.WorkHoursSize),
 			"name":                  cty.StringVal("rest-time"),
-			"schedule":              cty.StringVal("00 22 * * * " + strconv.Itoa(time.Now().In(taiwan_timezone).Year())),
+			"schedule":              cty.StringVal("30 7 * * * " + strconv.Itoa(time.Now().In(taiwan_timezone).Year())),
 			"time_zone":             cty.StringVal("Asia/Taipei"),
 		}),
 	}
