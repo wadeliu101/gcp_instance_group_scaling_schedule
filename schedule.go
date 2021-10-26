@@ -115,7 +115,7 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 			"disabled":              cty.BoolVal(false),
 			"duration_sec":          cty.NumberIntVal(52200),
 			"min_required_replicas": cty.NumberIntVal(cfg.WorkHoursSize),
-			"name":                  cty.StringVal("rest-time"),
+			"name":                  cty.StringVal("work-hours"),
 			"schedule":              cty.StringVal("30 7 * * * " + strconv.Itoa(time.Now().In(taiwan_timezone).Year())),
 			"time_zone":             cty.StringVal("Asia/Taipei"),
 		}),
@@ -136,6 +136,8 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 		})
 
 		scaling_schedules = append(scaling_schedules, scaling_schedule)
+
+		log.Printf("schedule of article %d will start at %d/%d/%d %d:%d", article.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute())
 	}
 
 	tmpDir, err := ioutil.TempDir("", "tfinstall")
