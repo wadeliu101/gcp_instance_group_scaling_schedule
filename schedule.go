@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"terraform-exec/ent"
-	"terraform-exec/ent/modactivityarticle"
 	"terraform-exec/ent/modactivitybasic"
+	"terraform-exec/ent/modpushsettings"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -25,11 +25,16 @@ import (
 )
 
 var cfg *Config
+var client *ent.Client
+var logs_file *os.File
+var logger *log.Logger
+var err error
 
 type Config struct {
 	Port             int   `yaml:"port"`
 	WorkHoursSize    int64 `yaml:"work_hours_size"`
 	GrabGoldCoinSize int64 `yaml:"grab_gold_coin_size"`
+	NormalPushSize   int64 `yaml:"normal_push_size"`
 	DB               struct {
 		Host     string `yaml:"host"`
 		User     string `yaml:"user"`
@@ -92,19 +97,26 @@ func ParseFlags() (string, error) {
 }
 
 func main() {
+	client, err = db_open()
+	if err != nil {
+		log.Fatalf("failed opening connection to mysql: %v", err)
+	}
+	defer client.Close()
+	logs_file, err = os.OpenFile("info.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		log.Fatalf("failed opening log file: %v", err)
+	}
+	defer logs_file.Close()
+	logger = log.New(logs_file, "", log.LstdFlags)
+
 	http.HandleFunc("/", schedules)
 	log.Fatal(http.ListenAndServe(fmt.Sprintf(":%d", cfg.Port), nil))
 }
 
 func schedules(w http.ResponseWriter, r *http.Request) {
-	client, err := Open()
-	if err != nil {
-		log.Fatalf("failed opening connection to mysql: %v", err)
-	}
-	defer client.Close()
-
 	taiwan_timezone, _ := time.LoadLocation("Asia/Taipei")
-	articles, err := client.ModActivityBasic.Query().Where(modactivitybasic.ITypeEQ(modactivitybasic.IType6)).QueryOwner().Where(modactivityarticle.IOnLineTimeGTE(uint64(time.Now().In(taiwan_timezone).Unix()))).All(context.Background())
+
+	push_settings, err := client.ModPushSettings.Query().WithModActivityArticle().Where(modpushsettings.IPushTimeGTE(uint64(time.Now().Add(time.Minute * -10).In(taiwan_timezone).Unix()))).All(context.Background())
 
 	if err != nil {
 		log.Fatalf("%v", err)
@@ -121,63 +133,47 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 		}),
 	}
 
-	for index, article := range articles {
-		online_time := time.Unix(int64(article.IOnLineTime), 0).In(taiwan_timezone)
+	for _, push_setting := range push_settings {
+		article := push_setting.QueryModActivityArticle().OnlyX(context.Background())
 
-		cron_time := online_time.Add(-time.Minute * 10)
+		cron_time := time.Unix(int64(push_setting.IPushTime), 0).In(taiwan_timezone).Add(-time.Minute * 5)
 
-		scaling_schedule := cty.ObjectVal(map[string]cty.Value{
-			"disabled":              cty.BoolVal(false),
-			"duration_sec":          cty.NumberIntVal(int64(time.Minute / time.Second * 40)),
-			"min_required_replicas": cty.NumberIntVal(cfg.GrabGoldCoinSize),
-			"name":                  cty.StringVal("grab-gold-coins-" + strconv.Itoa(index)),
-			"schedule":              cty.StringVal(fmt.Sprintf("%d %d %d %d * %d", cron_time.Minute(), cron_time.Hour(), cron_time.Day(), cron_time.Month(), cron_time.Year())),
-			"time_zone":             cty.StringVal("Asia/Taipei"),
-		})
+		if article.QueryModActivityBasic().Where(modactivitybasic.ITypeEQ(modactivitybasic.IType6)).ExistX(context.Background()) {
+			scaling_schedules = append(scaling_schedules, cty.ObjectVal(map[string]cty.Value{
+				"disabled":              cty.BoolVal(false),
+				"duration_sec":          cty.NumberIntVal(int64(time.Minute / time.Second * 15)),
+				"min_required_replicas": cty.NumberIntVal(cfg.GrabGoldCoinSize),
+				"name":                  cty.StringVal("grab-gold-coins-" + strconv.Itoa(int(push_setting.ID))),
+				"schedule":              cty.StringVal(fmt.Sprintf("%d %d %d %d * %d", cron_time.Minute(), cron_time.Hour(), cron_time.Day(), cron_time.Month(), cron_time.Year())),
+				"time_zone":             cty.StringVal("Asia/Taipei"),
+			}))
 
-		scaling_schedules = append(scaling_schedules, scaling_schedule)
+			logger.Println(fmt.Sprintf("schedule of push notification %d will start at %d/%d/%d %d:%d with pool size %d", push_setting.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute(), cfg.GrabGoldCoinSize))
+		} else {
+			scaling_schedules = append(scaling_schedules, cty.ObjectVal(map[string]cty.Value{
+				"disabled":              cty.BoolVal(false),
+				"duration_sec":          cty.NumberIntVal(int64(time.Minute / time.Second * 10)),
+				"min_required_replicas": cty.NumberIntVal(cfg.NormalPushSize),
+				"name":                  cty.StringVal("normal-push-" + strconv.Itoa(int(push_setting.ID))),
+				"schedule":              cty.StringVal(fmt.Sprintf("%d %d %d %d * %d", cron_time.Minute(), cron_time.Hour(), cron_time.Day(), cron_time.Month(), cron_time.Year())),
+				"time_zone":             cty.StringVal("Asia/Taipei"),
+			}))
 
-		log.Printf("schedule of article %d will start at %d/%d/%d %d:%d", article.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute())
+			logger.Println(fmt.Sprintf("schedule of push notification %d will start at %d/%d/%d %d:%d with pool size %d", push_setting.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute(), cfg.NormalPushSize))
+		}
 	}
 
-	tmpDir, err := ioutil.TempDir("", "tfinstall")
-	if err != nil {
-		log.Fatalf("error creating temp dir: %s", err)
-	}
-	defer os.RemoveAll(tmpDir)
-
-	execPath, err := tfinstall.Find(context.Background(), tfinstall.LatestVersion(tmpDir, false))
-	if err != nil {
-		log.Fatalf("error locating Terraform binary: %s", err)
-	}
-
-	workingDir := "./scaling_schedule"
-	tf, err := tfexec.NewTerraform(workingDir, execPath)
-	if err != nil {
-		log.Fatalf("error running NewTerraform: %s", err)
-	}
-
-	err = tf.Init(context.Background(), tfexec.Upgrade(true))
-	if err != nil {
-		log.Fatalf("error running Init: %s", err)
-	}
-
-	f := hclwrite.NewEmptyFile()
-	rootBody := f.Body()
-	rootBody.SetAttributeValue("scaling_schedules", cty.ListVal(scaling_schedules))
-
-	tfvar := strings.ReplaceAll(string(f.Bytes()), " = ", "=")
-
-	err = tf.Apply(context.Background(), tfexec.Var(tfvar))
+	err = terraform_exec("./scaling_schedule", "scaling_schedules", scaling_schedules)
 
 	if err != nil {
-		log.Fatalf("error running Apply: %s", err)
+		log.Fatalf("%v", err)
 	}
+
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("OK"))
 }
 
-func Open() (*ent.Client, error) {
+func db_open() (*ent.Client, error) {
 	drv, err := sql.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s:3306)/ttpmanagement?parseTime=True", cfg.DB.User, cfg.DB.Password, cfg.DB.Host))
 	if err != nil {
 		return nil, err
@@ -188,4 +184,40 @@ func Open() (*ent.Client, error) {
 	db.SetMaxOpenConns(100)
 	db.SetConnMaxLifetime(time.Hour)
 	return ent.NewClient(ent.Driver(drv)), nil
+}
+
+func terraform_exec(workingDir string, variable_key string, variable_value []cty.Value) error {
+	tmpDir, err := ioutil.TempDir(workingDir, "tfinstall")
+	if err != nil {
+		return fmt.Errorf("error creating temp dir: %s", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	execPath, err := tfinstall.Find(context.Background(), tfinstall.LatestVersion("", true))
+	if err != nil {
+		return fmt.Errorf("error locating Terraform binary: %s", err)
+	}
+
+	tf, err := tfexec.NewTerraform(workingDir, execPath)
+	if err != nil {
+		return fmt.Errorf("error running NewTerraform: %s", err)
+	}
+
+	err = tf.Init(context.Background(), tfexec.Upgrade(true))
+	if err != nil {
+		return fmt.Errorf("error running Init: %s", err)
+	}
+
+	f := hclwrite.NewEmptyFile()
+	rootBody := f.Body()
+	rootBody.SetAttributeValue(variable_key, cty.ListVal(variable_value))
+
+	tfvar := strings.ReplaceAll(string(f.Bytes()), " = ", "=")
+
+	err = tf.Apply(context.Background(), tfexec.Var(tfvar))
+
+	if err != nil {
+		return fmt.Errorf("error running Apply: %s", err)
+	}
+	return nil
 }

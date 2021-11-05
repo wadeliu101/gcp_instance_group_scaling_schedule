@@ -49,6 +49,6 @@ func (ModActivityArticle) Fields() []ent.Field {
 // Edges of the ModActivityArticle.
 func (ModActivityArticle) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.To("ModActivityBasic", ModActivityBasic.Type),
+		edge.From("ModActivityBasic", ModActivityBasic.Type).Ref("ModActivityArticle"),
 	}
 }

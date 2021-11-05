@@ -13,8 +13,9 @@ resource "google_compute_region_autoscaler" "autoscaler" {
       }
     }
 
-    min_replicas = 2
-    max_replicas = 20
+    min_replicas    = 2
+    max_replicas    = 20
+    cooldown_period = 30
 
     dynamic "scaling_schedules" {
       for_each = var.scaling_schedules

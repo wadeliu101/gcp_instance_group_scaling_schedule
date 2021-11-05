@@ -1,10 +1,10 @@
 scaling_schedules = [
   {
     disabled              = false
-    duration_sec          = 37800 // 630 minutes
-    min_required_replicas = 11
+    duration_sec          = 52200
+    min_required_replicas = 4
     name                  = "working-hours"
-    schedule              = "00 8 * * * 2021"
+    schedule              = "30 7 * * * 2021"
     time_zone             = "Asia/Taipei"
   }
 ]
