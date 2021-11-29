@@ -116,7 +116,7 @@ func main() {
 func schedules(w http.ResponseWriter, r *http.Request) {
 	taiwan_timezone, _ := time.LoadLocation("Asia/Taipei")
 
-	push_settings, err := client.ModPushSettings.Query().WithModActivityArticle().Where(modpushsettings.IPushTimeGTE(uint64(time.Now().Add(time.Minute * -10).In(taiwan_timezone).Unix()))).All(context.Background())
+	push_settings, err := client.ModPushSettings.Query().WithModActivityArticle().Where(modpushsettings.IPushTimeGTE(uint64(time.Now().Add(time.Minute*-10).In(taiwan_timezone).Unix())), modpushsettings.IPushTargetNEQ(modpushsettings.IPushTarget5)).All(context.Background())
 
 	if err != nil {
 		log.Fatalf("%v", err)
@@ -192,7 +192,6 @@ func terraform_exec(workingDir string, variable_key string, variable_value []cty
 		return fmt.Errorf("error creating temp dir: %s", err)
 	}
 	defer os.RemoveAll(tmpDir)
-
 	execPath, err := tfinstall.Find(context.Background(), tfinstall.LatestVersion("", true))
 	if err != nil {
 		return fmt.Errorf("error locating Terraform binary: %s", err)
