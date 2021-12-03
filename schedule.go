@@ -31,11 +31,15 @@ var logger *log.Logger
 var err error
 
 type Config struct {
-	Port             int   `yaml:"port"`
-	WorkHoursSize    int64 `yaml:"work_hours_size"`
-	GrabGoldCoinSize int64 `yaml:"grab_gold_coin_size"`
-	NormalPushSize   int64 `yaml:"normal_push_size"`
-	DB               struct {
+	Port                int   `yaml:"port"`
+	GrabGoldCoinSize    int64 `yaml:"grab_gold_coin_size"`
+	NormalPushSize      int64 `yaml:"normal_push_size"`
+	DefaultScheduleList []struct {
+		DurationSec         int    `yaml:"duration_sec"`
+		MinRequiredReplicas int    `yaml:"min_required_replicas"`
+		Schedule            string `yaml:"schedule"`
+	} `yaml:"default_schedule_list"`
+	DB struct {
 		Host     string `yaml:"host"`
 		User     string `yaml:"user"`
 		Password string `yaml:"password"`
@@ -122,15 +126,17 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 		log.Fatalf("%v", err)
 	}
 
-	scaling_schedules := []cty.Value{
-		cty.ObjectVal(map[string]cty.Value{
+	scaling_schedules := []cty.Value{}
+
+	for index, default_schedule := range cfg.DefaultScheduleList {
+		scaling_schedules = append(scaling_schedules, cty.ObjectVal(map[string]cty.Value{
 			"disabled":              cty.BoolVal(false),
-			"duration_sec":          cty.NumberIntVal(52200),
-			"min_required_replicas": cty.NumberIntVal(cfg.WorkHoursSize),
-			"name":                  cty.StringVal("work-hours"),
-			"schedule":              cty.StringVal("30 7 * * * " + strconv.Itoa(time.Now().In(taiwan_timezone).Year())),
+			"duration_sec":          cty.NumberIntVal(int64(default_schedule.DurationSec)),
+			"min_required_replicas": cty.NumberIntVal(int64(default_schedule.MinRequiredReplicas)),
+			"name":                  cty.StringVal("default-schedule-" + strconv.Itoa(index)),
+			"schedule":              cty.StringVal(default_schedule.Schedule + " " + strconv.Itoa(time.Now().In(taiwan_timezone).Year())),
 			"time_zone":             cty.StringVal("Asia/Taipei"),
-		}),
+		}))
 	}
 
 	for _, push_setting := range push_settings {
