@@ -120,7 +120,9 @@ func main() {
 func schedules(w http.ResponseWriter, r *http.Request) {
 	taiwan_timezone, _ := time.LoadLocation("Asia/Taipei")
 
-	push_settings, err := client.ModPushSettings.Query().WithModActivityArticle().Where(modpushsettings.IPushTimeGTE(uint64(time.Now().Add(time.Minute*-10).In(taiwan_timezone).Unix())), modpushsettings.IPushTargetNEQ(modpushsettings.IPushTarget5)).All(context.Background())
+	push_settings, err := client.ModPushSettings.Query().WithModActivityArticle(func(maaq *ent.ModActivityArticleQuery) {
+		maaq.WithModActivityBasic()
+	}).Where(modpushsettings.IPushTimeGTE(uint64(time.Now().Add(time.Minute*-10).In(taiwan_timezone).Unix())), modpushsettings.IPushTargetNEQ(modpushsettings.IPushTarget5)).All(context.Background())
 
 	if err != nil {
 		log.Fatalf("%v", err)
@@ -140,11 +142,11 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, push_setting := range push_settings {
-		article := push_setting.QueryModActivityArticle().OnlyX(context.Background())
-
+		article := push_setting.Edges.ModActivityArticle
+		basic := article.Edges.ModActivityBasic
 		cron_time := time.Unix(int64(push_setting.IPushTime), 0).In(taiwan_timezone).Add(-time.Minute * 5)
 
-		if article.QueryModActivityBasic().Where(modactivitybasic.ITypeEQ(modactivitybasic.IType6)).ExistX(context.Background()) {
+		if len(basic) > 0 && basic[0].IType == modactivitybasic.IType6 {
 			scaling_schedules = append(scaling_schedules, cty.ObjectVal(map[string]cty.Value{
 				"disabled":              cty.BoolVal(false),
 				"duration_sec":          cty.NumberIntVal(int64(time.Minute / time.Second * 15)),
