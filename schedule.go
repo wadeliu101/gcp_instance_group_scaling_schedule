@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io/ioutil"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -20,14 +19,15 @@ import (
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/hashicorp/terraform-exec/tfexec"
 	"github.com/hashicorp/terraform-exec/tfinstall"
+	"github.com/sirupsen/logrus"
 	"github.com/zclconf/go-cty/cty"
+	"go.elastic.co/ecslogrus"
 	"gopkg.in/yaml.v2"
 )
 
 var cfg *Config
 var client *ent.Client
-var logs_file *os.File
-var logger *log.Logger
+var log *logrus.Logger
 var err error
 
 type Config struct {
@@ -47,6 +47,7 @@ type Config struct {
 }
 
 func init() {
+	log = logrus.New()
 	cfgPath, err := ParseFlags()
 	if err != nil {
 		log.Fatal(err)
@@ -55,6 +56,12 @@ func init() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	f, err := os.OpenFile("logs.json", os.O_RDWR|os.O_CREATE|os.O_APPEND, 0666)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.SetOutput(f)
+	log.SetFormatter(&ecslogrus.Formatter{})
 }
 
 func NewConfig(configPath string) (*Config, error) {
@@ -106,12 +113,6 @@ func main() {
 		log.Fatalf("failed opening connection to mysql: %v", err)
 	}
 	defer client.Close()
-	logs_file, err = os.OpenFile("info.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-	if err != nil {
-		log.Fatalf("failed opening log file: %v", err)
-	}
-	defer logs_file.Close()
-	logger = log.New(logs_file, "", log.LstdFlags)
 
 	http.HandleFunc("/", schedules)
 	log.Fatal(http.ListenAndServe(fmt.Sprintf(":%d", cfg.Port), nil))
@@ -159,7 +160,7 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 				"time_zone":             cty.StringVal("Asia/Taipei"),
 			}))
 
-			logger.Println(fmt.Sprintf("schedule of push notification %d will start at %d/%d/%d %d:%d with pool size %d", push_setting.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute(), cfg.GrabGoldCoinSize))
+			log.Info(fmt.Sprintf("schedule of push notification %d will start at %d/%d/%d %d:%d with pool size %d", push_setting.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute(), cfg.GrabGoldCoinSize))
 		} else {
 			scaling_schedules = append(scaling_schedules, cty.ObjectVal(map[string]cty.Value{
 				"disabled":              cty.BoolVal(false),
@@ -170,7 +171,7 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 				"time_zone":             cty.StringVal("Asia/Taipei"),
 			}))
 
-			logger.Println(fmt.Sprintf("schedule of push notification %d will start at %d/%d/%d %d:%d with pool size %d", push_setting.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute(), cfg.NormalPushSize))
+			log.Info(fmt.Sprintf("schedule of push notification %d will start at %d/%d/%d %d:%d with pool size %d", push_setting.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute(), cfg.NormalPushSize))
 		}
 	}
 
