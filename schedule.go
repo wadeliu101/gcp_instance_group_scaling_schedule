@@ -143,6 +143,9 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 
 	for _, push_setting := range push_settings {
 		article := push_setting.Edges.ModActivityArticle
+		if article == nil {
+			continue
+		}
 		basic := article.Edges.ModActivityBasic
 		cron_time := time.Unix(int64(push_setting.IPushTime), 0).In(taiwan_timezone).Add(-time.Minute * 5)
 

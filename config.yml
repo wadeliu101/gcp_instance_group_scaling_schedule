@@ -3,14 +3,8 @@ grab_gold_coin_size: 10
 normal_push_size: 4
 default_schedule_list:
 - duration_sec: 52200
-  min_required_replicas: 10
+  min_required_replicas: 4
   schedule: 30 7 * * * 
-- duration_sec: 25200
-  min_required_replicas: 10
-  schedule: 55 9 5 12 1 
-- duration_sec: 25200
-  min_required_replicas: 10
-  schedule: 55 9 4 12 1 
 db:
   host: 35.201.246.21
   user: ttpmanagement
