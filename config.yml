@@ -1,10 +1,7 @@
 port: 3333
 grab_gold_coin_size: 10
 normal_push_size: 4
-default_schedule_list:
-- duration_sec: 52200
-  min_required_replicas: 4
-  schedule: 30 7 * * * 
+default_schedule_list: []
 db:
   host: 35.201.246.21
   user: ttpmanagement

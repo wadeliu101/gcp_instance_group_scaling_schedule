@@ -13,6 +13,10 @@ resource "google_compute_region_autoscaler" "autoscaler" {
       }
     }
 
+    cpu_utilization {
+      target = 0.7
+    }
+
     min_replicas    = 2
     max_replicas    = 20
     cooldown_period = 30
