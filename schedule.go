@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"terraform-exec/ent"
+	"terraform-exec/ent/modactivityarticle"
 	"terraform-exec/ent/modactivitybasic"
 	"terraform-exec/ent/modpushsettings"
 	"time"
@@ -124,6 +125,14 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 	push_settings, err := client.ModPushSettings.Query().WithModActivityArticle(func(maaq *ent.ModActivityArticleQuery) {
 		maaq.WithModActivityBasic()
 	}).Where(modpushsettings.IPushTimeGTE(uint64(time.Now().Add(time.Minute*-10).In(taiwan_timezone).Unix())), modpushsettings.IPushTargetNEQ(modpushsettings.IPushTarget5)).All(context.Background())
+
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+
+	articles, err := client.ModActivityBasic.Query().Where(modactivitybasic.ITypeEQ(modactivitybasic.IType6)).QueryModActivityArticle().Where(modactivityarticle.IOnLineTimeGTE(uint64(time.Now().Add(time.Minute * -10).In(taiwan_timezone).Unix()))).All(context.Background())
+
+	fmt.Println(articles)
 
 	if err != nil {
 		log.Fatalf("%v", err)
