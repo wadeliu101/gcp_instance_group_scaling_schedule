@@ -132,8 +132,6 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 
 	articles, err := client.ModActivityBasic.Query().Where(modactivitybasic.ITypeEQ(modactivitybasic.IType6)).QueryModActivityArticle().Where(modactivityarticle.IOnLineTimeGTE(uint64(time.Now().Add(time.Minute * -10).In(taiwan_timezone).Unix()))).All(context.Background())
 
-	fmt.Println(articles)
-
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
@@ -151,11 +149,31 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 		}))
 	}
 
+	skip_articles_id := map[uint64]bool{}
+
+	for _, article := range articles {
+		cron_time := time.Unix(int64(article.IOnLineTime), 0).In(taiwan_timezone).Add(-time.Minute * 5)
+
+		scaling_schedules = append(scaling_schedules, cty.ObjectVal(map[string]cty.Value{
+			"disabled":              cty.BoolVal(false),
+			"duration_sec":          cty.NumberIntVal(int64(time.Minute / time.Second * 15)),
+			"min_required_replicas": cty.NumberIntVal(cfg.GrabGoldCoinSize),
+			"name":                  cty.StringVal("grab-gold-coins-article-" + strconv.Itoa(int(article.ID))),
+			"schedule":              cty.StringVal(fmt.Sprintf("%d %d %d %d * %d", cron_time.Minute(), cron_time.Hour(), cron_time.Day(), cron_time.Month(), cron_time.Year())),
+			"time_zone":             cty.StringVal("Asia/Taipei"),
+		}))
+
+		log.Info(fmt.Sprintf("schedule of article %d will start at %d/%d/%d %d:%d with pool size %d", article.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute(), cfg.GrabGoldCoinSize))
+
+		skip_articles_id[article.ID] = true
+	}
+
 	for _, push_setting := range push_settings {
 		article := push_setting.Edges.ModActivityArticle
-		if article == nil {
+		if article == nil || skip_articles_id[article.ID] {
 			continue
 		}
+
 		basic := article.Edges.ModActivityBasic
 		cron_time := time.Unix(int64(push_setting.IPushTime), 0).In(taiwan_timezone).Add(-time.Minute * 5)
 
@@ -182,6 +200,12 @@ func schedules(w http.ResponseWriter, r *http.Request) {
 
 			log.Info(fmt.Sprintf("schedule of push notification %d will start at %d/%d/%d %d:%d with pool size %d", push_setting.ID, cron_time.Year(), cron_time.Month(), cron_time.Day(), cron_time.Hour(), cron_time.Minute(), cfg.NormalPushSize))
 		}
+	}
+
+	if len(scaling_schedules) <= 0 {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("OK"))
+		return
 	}
 
 	err = terraform_exec("./scaling_schedule", "scaling_schedules", scaling_schedules)
